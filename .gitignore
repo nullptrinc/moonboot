@@ -138,3 +138,8 @@ __pycache__
 
 # Clang's compilation database file
 /compile_commands.json
+
+# MoonBoot build outputs and private device profiles
+/out/
+/courbet.env
+/board/qualcomm/courbet-permanent.env
