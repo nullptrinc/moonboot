@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Compile the owner's unchanged emblem and whole-line text images into firmware textures."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont

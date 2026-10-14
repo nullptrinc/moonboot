@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Build U-Boot's private courbet control FDT from our kernel's compiled DTB."""
 import argparse
 from pathlib import Path
