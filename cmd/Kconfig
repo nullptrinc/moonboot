@@ -486,6 +486,12 @@ config CMD_BOOTEFI_HELLO
 source "lib/efi_selftest/Kconfig"
 endif
 
+config CMD_LUNAR_UI
+	bool "Project Lunar graphical picker"
+	depends on VIDEO && CMD_RUN
+	help
+	  Display the courbet graphical system picker and boot splash.
+
 config CMD_BOOTMENU
 	bool "bootmenu"
 	select MENU
