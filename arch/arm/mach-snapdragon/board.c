@@ -258,6 +258,22 @@ int board_fdt_blob_setup(void **fdtp)
 		ret = 0;
 	}
 
+	/* Courbet: ABL keeps the original Android DT for overlay compatibility.
+	 * Carry its runtime command line into our internal control DT.
+	 * The internal DT is packaged with 64 KiB of spare space.
+	 */
+	if (internal_valid && external_valid &&
+	    !fdt_node_check_compatible(internal_fdt, 0, "xiaomi,courbet")) {
+		int src = fdt_path_offset(external_fdt, "/chosen");
+		int dst = fdt_path_offset(internal_fdt, "/chosen");
+		int len;
+		const void *args = fdt_getprop(external_fdt, src, "bootargs", &len);
+
+		if (src >= 0 && dst >= 0 && args && len > 0 &&
+		    fdt_setprop(internal_fdt, dst, "bootargs", args, len))
+			panic("Cannot preserve ABL command line\n");
+	}
+
 	qcom_psci_fixup(*fdtp);
 
 	return ret;
@@ -565,6 +581,23 @@ int board_late_init(void)
 	else
 		memcpy((void *)addr, (void *)gd->fdt_blob,
 		       fdt32_to_cpu(fdt_blob->totalsize));
+
+	/* Preserve the unmodified, board-selected Android FDT for chainloading.
+	 * Keep it separate from the control/Linux tree and export its address.
+	 */
+	if (!fdt_node_check_compatible(gd->fdt_blob, 0, "xiaomi,courbet") &&
+	    qcom_boot_source == QCOM_BOOT_SOURCE_ANDROID) {
+		void *android_fdt = (void *)get_prev_bl_fdt_addr();
+		phys_addr_t android_addr;
+
+		if (fdt_check_header(android_fdt) ||
+		    fdt_totalsize(android_fdt) > SZ_2M ||
+		    lmb_alloc(SZ_2M, &android_addr))
+			panic("Cannot preserve Android FDT\n");
+		memcpy((void *)android_addr, android_fdt, fdt_totalsize(android_fdt));
+		env_set_hex("android_fdt_addr", android_addr);
+		printf("Courbet: preserved ABL Android FDT at %lx\n", (ulong)android_addr);
+	}
 
 	configure_env();
 	qcom_late_init();

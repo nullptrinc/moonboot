@@ -548,6 +548,12 @@ static void __maybe_unused oem_bootbus(char *cmd_parameter, char *response)
  */
 static void __maybe_unused oem_console(char *cmd_parameter, char *response)
 {
+	if (cmd_parameter && !strcmp(cmd_parameter, "clear")) {
+		console_record_reset();
+		fastboot_okay(NULL, response);
+		return;
+	}
+
 	if (cmd_parameter)
 		console_in_puts(cmd_parameter);
 
