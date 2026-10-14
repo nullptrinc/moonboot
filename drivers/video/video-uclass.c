@@ -515,6 +515,12 @@ int video_sync(struct udevice *vid, bool force)
 	if (IS_ENABLED(CONFIG_VIDEO_COPY))
 		video_flush_dcache(vid, true);
 
+	if (ops && ops->video_sync_after_flush) {
+		ret = ops->video_sync_after_flush(vid);
+		if (ret)
+			return ret;
+	}
+
 #if defined(CONFIG_VIDEO_SANDBOX_SDL)
 	/* to see the copy framebuffer, use priv->copy_fb */
 	sandbox_sdl_sync(priv->fb);

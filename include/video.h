@@ -145,6 +145,8 @@ struct video_priv {
  */
 struct video_ops {
 	int (*video_sync)(struct udevice *vid);
+	/* Optional hardware frame trigger after framebuffer cache maintenance. */
+	int (*video_sync_after_flush)(struct udevice *vid);
 };
 
 #define video_get_ops(dev)        ((struct video_ops *)(dev)->driver->ops)
