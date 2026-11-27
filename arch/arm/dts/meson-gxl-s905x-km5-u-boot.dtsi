@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* km5 TV box: the U-Boot additions of the p212 reference board. */
+
+#include "meson-gxl-s905x-p212-u-boot.dtsi"
