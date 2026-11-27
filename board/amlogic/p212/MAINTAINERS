@@ -11,3 +11,10 @@ F:	configs/p212_defconfig
 F:	doc/board/amlogic/p212.rst
 F:	doc/board/amlogic/libretech-cc.rst
 F:	doc/board/amlogic/khadas-vim.rst
+
+KM5 TV BOX (S905X, p212 layout)
+M:	moe-takasaki <199255379+moe-takasaki@users.noreply.github.com>
+S:	Maintained
+F:	configs/km5_defconfig
+F:	arch/arm/dts/meson-gxl-s905x-km5-u-boot.dtsi
+F:	dts/upstream/src/arm64/amlogic/meson-gxl-s905x-km5.dts
