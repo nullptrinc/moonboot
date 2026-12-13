@@ -1,5 +1,19 @@
 if ARCH_SNAPDRAGON
 
+config COURBET_DEEPCHARGE
+	bool "Experimental courbet charger-only CPU suspend"
+	depends on ARM64 && PMIC_QCOM && SPMI_MSM && ARM_PSCI_FW && CMD_SCSI && PARTITION_UUIDS && CMD_LUNAR_UI
+	help
+	  Add the gated DeepCharge command for SM7150/PM6150 only.
+	  Requires an explicit one-shot intent and a matching preboot profile.
+
+config COURBET_DC_TRACE
+	bool "Sample courbet DeepCharge battery and input power at wake"
+	depends on COURBET_DEEPCHARGE
+	help
+	  Diagnostic only. Sample QGauge and ADC5 on existing service wakes.
+	  Export up to 32 records via /chosen without writing to storage.
+
 config SYS_SOC
 	default "snapdragon"
 

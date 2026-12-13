@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0+
+#include <button.h>
 #include <command.h>
 #include <console.h>
 #include <cyclic.h>
@@ -38,7 +39,32 @@ static int lunar_present(void)
     return video_sync(lunar_video, true);
 }
 
-static int lunar_picker(int delay)
+struct lunar_keys {
+    struct udevice *up, *down, *power;
+};
+
+static bool lunar_pressed(struct udevice *dev)
+{
+    return dev && button_get_state(dev) == BUTTON_ON;
+}
+
+/* Do not feed the opening chord to button-kbd as navigation or Enter. */
+static void lunar_wait_release(const struct lunar_keys *keys)
+{
+    unsigned long start = get_timer(0), quiet = start;
+
+    while (get_timer(start) < 3000) {
+        if (lunar_pressed(keys->up) || lunar_pressed(keys->down) ||
+            lunar_pressed(keys->power))
+            quiet = get_timer(0);
+        else if (get_timer(quiet) >= 60)
+            break;
+        schedule();
+        udelay(5000);
+    }
+}
+
+static int lunar_picker(int delay, const struct lunar_keys *keys)
 {
     int selected = 0, previous = -1, previous_seconds = -2, escape = 0;
     unsigned long start = get_timer(0);
@@ -49,6 +75,11 @@ static int lunar_picker(int delay)
             lunar_draw_menu(&lunar_frame, selected, seconds,
                             delay > 0 ? seconds*100/delay : -1);
             if (lunar_present()) return CMD_RET_FAILURE;
+            if (keys) {
+                lunar_wait_release(keys);
+                keys = NULL;
+                start = get_timer(0);
+            }
             previous = selected;
             previous_seconds = seconds;
         }
@@ -81,12 +112,38 @@ static int lunar_picker(int delay)
     return CMD_RET_SUCCESS;
 }
 
+static int lunar_fast(void)
+{
+    struct lunar_keys keys = {};
+    unsigned long start;
+
+    if (button_get_by_label("Volume Up", &keys.up) ||
+        button_get_by_label("Volume Down", &keys.down)) {
+        env_set("lunar_start", "keys-unavailable");
+        return lunar_picker(10, NULL);
+    }
+    button_get_by_label("Power Button", &keys.power);
+    start = get_timer(0);
+    do {
+        if (lunar_pressed(keys.up) || lunar_pressed(keys.down)) {
+            env_set("lunar_start", "volume-menu");
+            return lunar_picker(10, &keys);
+        }
+        schedule();
+        udelay(5000);
+    } while (get_timer(start) < 1000);
+
+    env_set("lunar_start", "fast");
+    return run_command("run lunar_ufs", 0) ? CMD_RET_FAILURE : CMD_RET_SUCCESS;
+}
+
 static int do_lunarui(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
 {
     if (argc < 2) return CMD_RET_USAGE;
     if (lunar_video_init()) return CMD_RET_FAILURE;
+    if (!strcmp(argv[1], "fast")) return lunar_fast();
     if (!strcmp(argv[1], "menu"))
-        return lunar_picker(argc > 2 ? simple_strtol(argv[2], NULL, 10) : 10);
+        return lunar_picker(argc > 2 ? simple_strtol(argv[2], NULL, 10) : 10, NULL);
     if (!strcmp(argv[1], "splash")) lunar_draw_splash(&lunar_frame);
     else if (!strcmp(argv[1], "error")) lunar_draw_error(&lunar_frame);
     else return CMD_RET_USAGE;
@@ -94,4 +151,4 @@ static int do_lunarui(struct cmd_tbl *cmdtp, int flag, int argc, char *const arg
 }
 
 U_BOOT_CMD(lunarui, 3, 0, do_lunarui, "Project Lunar graphical picker",
-           "splash | menu [seconds] | error");
+           "splash | fast | menu [seconds] | error");

@@ -19,6 +19,8 @@
 #include <dm/uclass-internal.h>
 #include <dm/read.h>
 #include <power/regulator.h>
+#include <power/pmic.h>
+#include <dm/uclass.h>
 #include <env.h>
 #include <fdt_support.h>
 #include <init.h>
@@ -34,6 +36,7 @@
 #include <time.h>
 
 #include "qcom-priv.h"
+#include "courbet-pon.h"
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -535,6 +538,41 @@ void __weak qcom_late_init(void)
 
 #define lmb_alloc(size, addr) lmb_alloc_mem(LMB_MEM_ALLOC_ANY, SZ_2M, addr, size, LMB_NONE)
 
+/* Read once, before preboot. Never clear latches or infer the cause
+ * from the current VBUS or power-key level.
+ */
+static void courbet_read_pon(void)
+{
+	const char *source;
+	struct udevice *pmic;
+	ofnode node;
+	int reason = -1, warm = -1;
+
+	if (!of_machine_is_compatible("xiaomi,courbet"))
+		return;
+
+	node = ofnode_path("/soc@0/spmi@c440000/pmic@0");
+	if (IS_ENABLED(CONFIG_PMIC_QCOM) && ofnode_valid(node) &&
+	    ofnode_device_is_compatible(node, "qcom,pm6150") &&
+	    !uclass_get_device_by_ofnode(UCLASS_PMIC, node, &pmic) &&
+	    pmic_reg_read(pmic, 0x805) == 0x04) {
+		reason = pmic_reg_read(pmic, 0x8c0);
+		warm = pmic_reg_read(pmic, 0x8c2);
+	}
+
+	source = courbet_boot_source(reason, warm);
+	env_set("lunar_boot_source", source);
+	if (reason >= 0)
+		env_set_hex("lunar_pon_reason", reason);
+	else
+		env_set("lunar_pon_reason", NULL);
+	if (warm >= 0)
+		env_set_hex("lunar_warm_reason", warm);
+	else
+		env_set("lunar_warm_reason", NULL);
+	printf("Courbet: boot source %s (PON=%x warm=%x)\n", source, reason, warm);
+}
+
 /* Stolen from arch/arm/mach-apple/board.c */
 int board_late_init(void)
 {
@@ -600,6 +638,7 @@ int board_late_init(void)
 	}
 
 	configure_env();
+	courbet_read_pon();
 	qcom_late_init();
 
 	qcom_show_boot_source();

@@ -14,6 +14,7 @@
 #include <asm/io.h>
 #include <dm/device_compat.h>
 #include <spmi/spmi.h>
+#include <linux/iopoll.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -145,6 +146,9 @@ static int msm_spmi_write(struct udevice *dev, int usid, int pid, int off,
 		ch_offset = SPMI_V5_RW_CH_OFFSET(channel);
 
 		reg = pmic_arb_fmt_cmd_v2(SPMI_CMD_EXT_REG_WRITE_LONG, off);
+		/* v5 byte count is length minus one. Do not touch the next register. */
+		if (IS_ENABLED(CONFIG_COURBET_DEEPCHARGE))
+			reg &= ~0x7;
 		break;
 
 	case V7:
@@ -164,11 +168,9 @@ static int msm_spmi_write(struct udevice *dev, int usid, int pid, int off,
 	writel(reg, priv->spmi_chnls + ch_offset + SPMI_REG_CMD0);
 
 	/* Wait till CMD DONE status */
-	reg = 0;
-	while (!reg) {
-		reg = readl(priv->spmi_chnls + ch_offset +
-			    SPMI_REG_STATUS);
-	}
+	if (readl_poll_timeout(priv->spmi_chnls + ch_offset + SPMI_REG_STATUS,
+			       reg, reg, 10000))
+		return -ETIMEDOUT;
 
 	if (reg ^ SPMI_STATUS_DONE) {
 		printf("SPMI write failure.\n");
@@ -217,6 +219,8 @@ static int msm_spmi_read(struct udevice *dev, int usid, int pid, int off)
 
 		/* Prepare read command */
 		reg = pmic_arb_fmt_cmd_v2(SPMI_CMD_EXT_REG_READ_LONG, off);
+		if (IS_ENABLED(CONFIG_COURBET_DEEPCHARGE))
+			reg &= ~0x7;
 		break;
 
 	case V7:
@@ -234,10 +238,9 @@ static int msm_spmi_read(struct udevice *dev, int usid, int pid, int off)
 	writel(reg, priv->spmi_obs + ch_offset + SPMI_REG_CMD0);
 
 	/* Wait till CMD DONE status */
-	reg = 0;
-	while (!reg) {
-		reg = readl(priv->spmi_obs + ch_offset + SPMI_REG_STATUS);
-	}
+	if (readl_poll_timeout(priv->spmi_obs + ch_offset + SPMI_REG_STATUS,
+			       reg, reg, 10000))
+		return -ETIMEDOUT;
 
 	if (reg ^ SPMI_STATUS_DONE) {
 		printf("SPMI read failure.\n");
@@ -309,6 +312,12 @@ static int msm_spmi_probe(struct udevice *dev)
 						PMIC_ARB_FEATURES_PERIPH_MASK,
 					   SPMI_MAX_CHANNELS_V5);
 		priv->spmi_cnfg = dev_read_addr_name(dev, "cnfg");
+		if (IS_ENABLED(CONFIG_COURBET_DEEPCHARGE)) {
+			if (priv->spmi_cnfg == FDT_ADDR_T_NONE)
+				return -EINVAL;
+			/* v5 SPMI_PERIPHn_2OWNER_TABLE_REG */
+			priv->spmi_cnfg += 0x700;
+		}
 	} else {
 		/* TOFIX: handle second bus */
 		priv->arb_ver = V7;

@@ -5,3 +5,6 @@
 obj-y += board.o
 obj-$(CONFIG_EFI_HAVE_CAPSULE_SUPPORT) += capsule_update.o
 obj-$(CONFIG_OF_LIVE) += of_fixup.o
+obj-$(CONFIG_COURBET_DEEPCHARGE) += courbet-dc.o courbet-resume.o
+
+obj-$(CONFIG_COURBET_DC_TRACE) += courbet-trace.o

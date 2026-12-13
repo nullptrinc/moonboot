@@ -22,10 +22,14 @@
 #include <dm/of_access.h>
 #include <dm/of.h>
 #include <event.h>
+#include <env.h>
 #include <fdt_support.h>
 #include <linux/errno.h>
 #include <stdlib.h>
 #include <time.h>
+#ifdef CONFIG_COURBET_DC_TRACE
+#include "courbet-trace.h"
+#endif
 
 /* U-Boot only supports USB high-speed mode on Qualcomm platforms with DWC3
  * USB controllers. Rather than requiring source level DT changes, we fix up
@@ -165,7 +169,37 @@ static int qcom_of_fixup_nodes(void * __maybe_unused ctx, struct event *event)
 
 EVENT_SPY_FULL(EVT_OF_LIVE_BUILT, qcom_of_fixup_nodes);
 
-int ft_board_setup(void __maybe_unused *blob, struct bd_info __maybe_unused *bd)
+int ft_board_setup(void *blob, struct bd_info __maybe_unused *bd)
 {
+	int chosen;
+	const char *source = env_get("lunar_boot_source");
+	const char *pon = env_get("lunar_pon_reason");
+	const char *warm = env_get("lunar_warm_reason");
+
+	if (!source || fdt_node_check_compatible(blob, 0, "xiaomi,courbet"))
+		return 0;
+
+	chosen = fdt_path_offset(blob, "/chosen");
+	if (chosen < 0 ||
+	    fdt_setprop_string(blob, chosen, "lunar,boot-source", source) ||
+	    (pon && fdt_setprop_string(blob, chosen, "lunar,pon-reason", pon)) ||
+	    (warm && fdt_setprop_string(blob, chosen, "lunar,warm-reason", warm)))
+		printf("Courbet: could not export power-on reason\n");
+
+	if (chosen >= 0 && env_get("lunar_start"))
+		fdt_setprop_string(blob, chosen, "lunar,start", env_get("lunar_start"));
+
+#ifdef CONFIG_COURBET_DEEPCHARGE
+	if (chosen >= 0 && env_get("dc_result")) {
+#ifdef CONFIG_COURBET_DC_TRACE
+		courbet_trace_export(blob, chosen);
+#endif
+		fdt_setprop_string(blob, chosen, "lunar,dc-result", env_get("dc_result"));
+		fdt_setprop_u32(blob, chosen, "lunar,dc-resumes", env_get_hex("dc_resumes", 0));
+		fdt_setprop_u32(blob, chosen, "lunar,dc-wfi", env_get_hex("dc_wfi", 0));
+		fdt_setprop_u32(blob, chosen, "lunar,dc-aborted", env_get_hex("dc_aborted", 0));
+	}
+#endif
+	/* Diagnostics must never prevent an otherwise valid boot. */
 	return 0;
 }

@@ -30,6 +30,17 @@ permanent)
 *) echo "Unknown variant: $variant" >&2; exit 2 ;;
 esac
 cp "$profile" "$out/moonboot.env"
+if [[ $variant == permanent ]]; then
+    # Upgrade only the original reviewed picker sequence.
+    sed -i.bak 's/^preboot=log level 0; lunarui splash; scsi scan; lunarui menu 10; run fastboot$/preboot=log level 0; lunarui splash; scsi scan; lunarui fast; run fastboot/' "$out/moonboot.env"
+fi
+if [[ ${DEEPCHARGE:-0} == 1 ]]; then
+    [[ $variant == permanent ]] || { echo "DeepCharge requires a permanent profile" >&2; exit 2; }
+    grep -Fxq 'preboot=log level 0; lunarui splash; scsi scan; lunarui fast; run fastboot' "$out/moonboot.env" || {
+        echo "Unrecognized courbet preboot" >&2; exit 2;
+    }
+    sed -i.bak 's/^preboot=.*/preboot=log level 0; scsi scan; deepcharge; lunarui splash; lunarui fast; run fastboot/' "$out/moonboot.env"
+fi
 make_cmd=$(command -v gmake || command -v make)
 host_cflags=${HOSTCFLAGS:--O2}
 host_ldflags=${HOSTLDFLAGS:-}
@@ -46,7 +57,13 @@ args=(-C "$repo" "O=$out" "CROSS_COMPILE=$cross"
 "$make_cmd" "${args[@]}" moonboot_courbet_defconfig
 "$repo/scripts/config" --file "$out/.config" \
     --set-str ENV_DEFAULT_ENV_TEXT_FILE "$out/moonboot.env"
+if [[ ${DEEPCHARGE:-0} == 1 ]]; then
+    "$repo/scripts/config" --file "$out/.config" --enable COURBET_DEEPCHARGE
+fi
 "$make_cmd" "${args[@]}" olddefconfig scripts_dtc
+if [[ ${DEEPCHARGE:-0} == 1 ]]; then
+    grep -qx 'CONFIG_COURBET_DEEPCHARGE=y' "$out/.config" || exit 1
+fi
 python3 "$repo/tools/moonboot/make-control-dtb.py" "$dtb" \
     "$out/courbet-control.dtb" --dtc "$out/scripts/dtc/dtc"
 "$make_cmd" "${args[@]}" "EXT_DTB=$out/courbet-control.dtb" -j"${JOBS:-8}"

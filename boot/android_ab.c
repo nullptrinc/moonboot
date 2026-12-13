@@ -66,100 +66,71 @@ static int ab_control_default(struct bootloader_control *abc)
 	return 0;
 }
 
-/**
- * ab_control_create_from_disk() - Load the boot_control from disk into memory.
- *
- * @dev_desc: Device where to read the boot_control struct from
- * @part_info: Partition in 'dev_desc' where to read from, normally
- *             the "misc" partition should be used
- * @abc: pointer to pointer to bootloader_control data
- * @offset: boot_control struct offset
- *
- * This function allocates and returns an integer number of disk blocks,
- * based on the block size of the passed device to help performing a
- * read-modify-write operation on the boot_control struct.
- * The boot_control struct offset (2 KiB) must be a multiple of the device
- * block size, for simplicity.
- *
- * Return: 0 on success and a negative on error
+/*
+ * The control record is 2 KiB into misc, halfway through the first UFS
+ * block on courbet. Keep the allocation aligned and preserve both sides
+ * of the record when storing it, including for backup copies.
  */
-static int ab_control_create_from_disk(struct blk_desc *dev_desc,
-				       const struct disk_partition *part_info,
+static int ab_control_io(struct blk_desc *dev, const struct disk_partition *part,
+			 struct bootloader_control *abc, ulong offset, bool store)
+{
+	ulong pos = offset + offsetof(struct bootloader_message_ab, slot_suffix);
+	ulong start, skip, count;
+	u8 *buf;
+	int ret = -EIO;
+
+	if (!part->blksz || pos < offset)
+		return -EINVAL;
+	start = pos / part->blksz;
+	skip = pos % part->blksz;
+	count = DIV_ROUND_UP(skip + sizeof(*abc), part->blksz);
+	if (start >= part->size || count > part->size - start)
+		return -EINVAL;
+
+	buf = malloc_cache_aligned(count * part->blksz);
+	if (!buf)
+		return -ENOMEM;
+	if (blk_dread(dev, part->start + start, count, buf) != count) {
+		log_err("ANDROID: Could not read from boot ctrl partition\n");
+		goto out;
+	}
+	if (store) {
+		memcpy(buf + skip, abc, sizeof(*abc));
+		if (blk_dwrite(dev, part->start + start, count, buf) != count) {
+			log_err("ANDROID: Could not write back the misc partition\n");
+			goto out;
+		}
+	} else {
+		memcpy(abc, buf + skip, sizeof(*abc));
+	}
+	ret = 0;
+out:
+	free(buf);
+	return ret;
+}
+
+static int ab_control_create_from_disk(struct blk_desc *dev,
+				       const struct disk_partition *part,
 				       struct bootloader_control **abc,
 				       ulong offset)
 {
-	ulong abc_offset, abc_blocks, ret;
+	int ret;
 
-	abc_offset = offset +
-		     offsetof(struct bootloader_message_ab, slot_suffix);
-	if (abc_offset % part_info->blksz) {
-		log_err("ANDROID: Boot control block not block aligned.\n");
-		return -EINVAL;
-	}
-	abc_offset /= part_info->blksz;
-
-	abc_blocks = DIV_ROUND_UP(sizeof(struct bootloader_control),
-				  part_info->blksz);
-	if (abc_offset + abc_blocks > part_info->size) {
-		log_err("ANDROID: boot control partition too small. Need at least %lu blocks but have " LBAF " blocks.\n",
-			abc_offset + abc_blocks, part_info->size);
-		return -EINVAL;
-	}
-	*abc = malloc_cache_aligned(abc_blocks * part_info->blksz);
+	*abc = malloc(sizeof(**abc));
 	if (!*abc)
 		return -ENOMEM;
-
-	ret = blk_dread(dev_desc, part_info->start + abc_offset, abc_blocks,
-			*abc);
-	if (IS_ERR_VALUE(ret)) {
-		log_err("ANDROID: Could not read from boot ctrl partition\n");
+	ret = ab_control_io(dev, part, *abc, offset, false);
+	if (ret) {
 		free(*abc);
-		return -EIO;
+		*abc = NULL;
 	}
-
-	log_debug("ANDROID: Loaded ABC, %lu blocks\n", abc_blocks);
-
-	return 0;
+	return ret;
 }
 
-/**
- * ab_control_store() - Store the loaded boot_control block.
- *
- * @dev_desc: Device where we should write the boot_control struct
- * @part_info: Partition on the 'dev_desc' where to write
- * @abc Pointer to the boot control struct and the extra bytes after
- *      it up to the nearest block boundary
- * @offset: boot_control struct offset
- *
- * Store back to the same location it was read from with
- * ab_control_create_from_misc().
- *
- * Return: 0 on success and a negative on error
- */
-static int ab_control_store(struct blk_desc *dev_desc,
-			    const struct disk_partition *part_info,
+static int ab_control_store(struct blk_desc *dev, const struct disk_partition *part,
 			    struct bootloader_control *abc, ulong offset)
 {
-	ulong abc_offset, abc_blocks, ret;
-
-	if (offset % part_info->blksz) {
-		log_err("ANDROID: offset not block aligned\n");
-		return -EINVAL;
-	}
-
-	abc_offset = (offset +
-		      offsetof(struct bootloader_message_ab, slot_suffix)) /
-		     part_info->blksz;
-	abc_blocks = DIV_ROUND_UP(sizeof(struct bootloader_control),
-				  part_info->blksz);
-	ret = blk_dwrite(dev_desc, part_info->start + abc_offset, abc_blocks,
-			 abc);
-	if (IS_ERR_VALUE(ret)) {
-		log_err("ANDROID: Could not write back the misc partition\n");
-		return -EIO;
-	}
-
-	return 0;
+	return ab_control_io(dev, part, abc, offset, true);
 }
 
 /**

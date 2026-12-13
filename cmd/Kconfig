@@ -488,7 +488,7 @@ endif
 
 config CMD_LUNAR_UI
 	bool "Project Lunar graphical picker"
-	depends on VIDEO && CMD_RUN
+	depends on VIDEO && CMD_RUN && BUTTON
 	help
 	  Display the courbet graphical system picker and boot splash.
 
